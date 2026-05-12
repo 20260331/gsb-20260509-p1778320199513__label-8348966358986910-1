@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Loader2, Sparkles, Trash2 } from "lucide-react";
-import { useChatStore } from "./store/chat";
+import { ArrowUpRight, Loader2, Sparkles, Plus, MessageSquare, Trash2 } from "lucide-react";
+import { useChatStore, useCurrentMessages } from "./store/chat";
 import { ChatBubble } from "./components/chat-message";
 import { cn } from "./lib/cn";
 
@@ -15,7 +15,8 @@ const suggestions = [
 ];
 
 export default function Page() {
-  const { messages, input, setInput, sendMessage, streamingId, reset } = useChatStore();
+  const messages = useCurrentMessages();
+  const { conversations, activeConversationId, input, setInput, sendMessage, streamingId, createConversation, switchConversation, deleteConversation } = useChatStore();
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,15 +49,53 @@ export default function Page() {
             </div>
           </div>
           <button
-            onClick={reset}
+            onClick={createConversation}
             className="flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-gray-200 transition hover:border-accent/60 hover:bg-accent/10"
           >
-            <Trash2 size={16} />
-            清空对话
+            <Plus size={16} />
+            新建对话
           </button>
         </header>
 
-        <section className="grid gap-4 md:grid-cols-[1.4fr_0.9fr]">
+        <section className="grid gap-4 md:grid-cols-[0.65fr_1.4fr_0.9fr]">
+          <aside className="glass flex h-[70vh] flex-col gap-2 overflow-hidden rounded-3xl border border-white/10 p-3 shadow-xl">
+            <p className="shrink-0 px-2 py-1 text-xs font-medium uppercase tracking-wider text-gray-400">会话列表</p>
+            <div className="scrollbar flex-1 space-y-1 overflow-y-auto">
+              {conversations.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => switchConversation(c.id)}
+                  className={cn(
+                    "group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition",
+                    c.id === activeConversationId
+                      ? "bg-accent/20 text-white border border-accent/30"
+                      : "text-gray-300 hover:bg-white/5 border border-transparent"
+                  )}
+                >
+                  <MessageSquare size={15} className="shrink-0 opacity-60" />
+                  <span className="flex-1 truncate">{c.title}</span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteConversation(c.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.stopPropagation();
+                        deleteConversation(c.id);
+                      }
+                    }}
+                    className="shrink-0 rounded-md p-1 opacity-0 transition hover:bg-red-500/20 hover:text-red-400 group-hover:opacity-100"
+                  >
+                    <Trash2 size={13} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </aside>
+
           <div className="glass relative flex h-[70vh] flex-col gap-3 overflow-hidden rounded-3xl border border-white/10 p-4 shadow-2xl shadow-black/40">
             <div
               ref={listRef}
@@ -127,7 +166,7 @@ export default function Page() {
                 <li>· 玻璃拟态与光晕背景</li>
                 <li>· 消息流动感动画</li>
                 <li>· Lucide 图标点缀</li>
-                <li>· 模拟流式输出，接近 ChatGPT 体验</li>
+                <li>· 多会话独立切换</li>
               </ul>
             </div>
           </aside>

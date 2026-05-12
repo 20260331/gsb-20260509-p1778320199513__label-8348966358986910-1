@@ -7,30 +7,66 @@ export type ChatMessage = {
   pending?: boolean;
 };
 
-type State = {
+export type Conversation = {
+  id: string;
+  title: string;
   messages: ChatMessage[];
-  input: string;
+  createdAt: number;
   streamingId?: string;
+};
+
+const createWelcomeMessages = (): ChatMessage[] => [
+  {
+    id: "assistant-welcome",
+    role: "assistant",
+    content: "你好，我是示例助手。可以问我任何问题，或描述你希望的动效。",
+  },
+];
+
+const generateConversationTitle = (messages: ChatMessage[]): string => {
+  const firstUserMessage = messages.find((m) => m.role === "user");
+  if (firstUserMessage) {
+    return firstUserMessage.content.slice(0, 20) + (firstUserMessage.content.length > 20 ? "..." : "");
+  }
+  return "新对话";
+};
+
+type State = {
+  conversations: Conversation[];
+  activeConversationId: string;
+  input: string;
 };
 
 type Actions = {
   setInput: (v: string) => void;
   sendMessage: (content: string) => Promise<void>;
-  appendToken: (id: string, chunk: string) => void;
-  finishStream: (id: string) => void;
-  reset: () => void;
+  appendToken: (conversationId: string, messageId: string, chunk: string) => void;
+  finishStream: (conversationId: string, messageId: string) => void;
+  createConversation: () => void;
+  switchConversation: (id: string) => void;
+  deleteConversation: (id: string) => void;
+  getActiveConversation: () => Conversation | undefined;
 };
 
+const initialConversationId = crypto.randomUUID();
+
 export const useChatStore = create<State & Actions>((set, get) => ({
-  messages: [
+  conversations: [
     {
-      id: "assistant-welcome",
-      role: "assistant",
-      content: "你好，我是示例助手。可以问我任何问题，或描述你希望的动效。",
+      id: initialConversationId,
+      title: "新对话",
+      messages: createWelcomeMessages(),
+      createdAt: Date.now(),
+      streamingId: undefined,
     },
   ],
+  activeConversationId: initialConversationId,
   input: "",
-  streamingId: undefined,
+
+  getActiveConversation: () => {
+    const { conversations, activeConversationId } = get();
+    return conversations.find((c) => c.id === activeConversationId);
+  },
 
   setInput: (v) => set({ input: v }),
 
@@ -39,25 +75,47 @@ export const useChatStore = create<State & Actions>((set, get) => ({
     const streamId = crypto.randomUUID();
     const userMsg = { id: userId, role: "user" as const, content };
     const assistMsg = { id: streamId, role: "assistant" as const, content: "", pending: true };
+    const activeId = get().activeConversationId;
+
+    const currentConv = get().conversations.find((c) => c.id === activeId);
+    const apiMessages = [...(currentConv?.messages || []), userMsg].map(({ role, content }) => ({
+      role,
+      content,
+    }));
 
     set((state) => ({
-      messages: [...state.messages, userMsg, assistMsg],
+      conversations: state.conversations.map((c) =>
+        c.id === activeId
+          ? {
+              ...c,
+              messages: [...c.messages, userMsg, assistMsg],
+              title: generateConversationTitle([...c.messages, userMsg]),
+              streamingId: streamId,
+            }
+          : c
+      ),
       input: "",
-      streamingId: streamId,
     }));
 
     const res = await fetch("/api/chat", {
       method: "POST",
-      body: JSON.stringify({ messages: [...get().messages, userMsg].map(({ role, content }) => ({ role, content })) }),
+      body: JSON.stringify({ messages: apiMessages }),
     });
 
     const reader = res.body?.getReader();
     if (!reader) {
       set((state) => ({
-        messages: state.messages.map((m) =>
-          m.id === streamId ? { ...m, pending: false, content: "响应失败，请重试。" } : m
+        conversations: state.conversations.map((c) =>
+          c.id === activeId
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === streamId ? { ...m, pending: false, content: "响应失败，请重试。" } : m
+                ),
+                streamingId: undefined,
+              }
+            : c
         ),
-        streamingId: undefined,
       }));
       return;
     }
@@ -68,38 +126,90 @@ export const useChatStore = create<State & Actions>((set, get) => ({
       const { value, done: end } = await reader.read();
       if (value) {
         const chunk = decoder.decode(value, { stream: !end });
-        get().appendToken(streamId, chunk);
+        get().appendToken(activeId, streamId, chunk);
       }
       done = end;
     }
-    get().finishStream(streamId);
+    get().finishStream(activeId, streamId);
   },
 
-  appendToken: (id, chunk) =>
+  appendToken: (conversationId, messageId, chunk) =>
     set((state) => ({
-      messages: state.messages.map((m) =>
-        m.id === id ? { ...m, content: `${m.content}${chunk}` } : m
+      conversations: state.conversations.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === messageId ? { ...m, content: `${m.content}${chunk}` } : m
+              ),
+            }
+          : c
       ),
     })),
 
-  finishStream: (id) =>
+  finishStream: (conversationId, messageId) =>
     set((state) => ({
-      messages: state.messages.map((m) =>
-        m.id === id ? { ...m, pending: false } : m
+      conversations: state.conversations.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === messageId ? { ...m, pending: false } : m
+              ),
+              streamingId: undefined,
+            }
+          : c
       ),
-      streamingId: undefined,
     })),
 
-  reset: () =>
-    set({
-      messages: [
+  createConversation: () => {
+    const newId = crypto.randomUUID();
+    set((state) => ({
+      conversations: [
         {
-          id: "assistant-welcome",
-          role: "assistant",
-          content: "你好，我是示例助手。可以问我任何问题，或描述你希望的动效。",
+          id: newId,
+          title: "新对话",
+          messages: createWelcomeMessages(),
+          createdAt: Date.now(),
+          streamingId: undefined,
         },
+        ...state.conversations,
       ],
+      activeConversationId: newId,
       input: "",
-      streamingId: undefined,
-    }),
+    }));
+  },
+
+  switchConversation: (id) => {
+    set({
+      activeConversationId: id,
+      input: "",
+    });
+  },
+
+  deleteConversation: (id) => {
+    set((state) => {
+      const remaining = state.conversations.filter((c) => c.id !== id);
+      if (remaining.length === 0) {
+        const newId = crypto.randomUUID();
+        return {
+          conversations: [
+            {
+              id: newId,
+              title: "新对话",
+              messages: createWelcomeMessages(),
+              createdAt: Date.now(),
+              streamingId: undefined,
+            },
+          ],
+          activeConversationId: newId,
+          input: "",
+        };
+      }
+      return {
+        conversations: remaining,
+        activeConversationId: state.activeConversationId === id ? remaining[0].id : state.activeConversationId,
+      };
+    });
+  },
 }));

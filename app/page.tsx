@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, Loader2, Sparkles } from "lucide-react";
 import { useChatStore } from "./store/chat";
 import { ChatBubble } from "./components/chat-message";
+import { ConversationList } from "./components/conversation-list";
 import { cn } from "./lib/cn";
 
 const suggestions = [
@@ -15,7 +16,11 @@ const suggestions = [
 ];
 
 export default function Page() {
-  const { messages, input, setInput, sendMessage, streamingId, reset } = useChatStore();
+  const { input, setInput, sendMessage, getActiveConversation, createConversation } =
+    useChatStore();
+  const activeConversation = getActiveConversation();
+  const messages = activeConversation?.messages ?? [];
+  const streamingId = activeConversation?.streamingId;
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -36,7 +41,7 @@ export default function Page() {
         <div className="animate-pulse-slow absolute right-10 top-32 h-72 w-72 rounded-full bg-cyan-500/30 blur-[140px]" />
       </div>
 
-      <div className="w-full max-w-5xl space-y-6">
+      <div className="w-full max-w-7xl space-y-6">
         <header className="flex items-center justify-between rounded-3xl border border-white/10 bg-white/5 px-6 py-4 glass shadow-lg">
           <div className="flex items-center gap-3">
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-accent/20 text-accent shadow-inner shadow-accent/30">
@@ -48,15 +53,19 @@ export default function Page() {
             </div>
           </div>
           <button
-            onClick={reset}
-            className="flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-sm text-gray-200 transition hover:border-accent/60 hover:bg-accent/10"
+            onClick={createConversation}
+            className="flex items-center gap-2 rounded-full border border-accent/60 bg-accent/20 px-4 py-2 text-sm font-medium text-accent transition hover:bg-accent/30"
           >
-            <Trash2 size={16} />
-            清空对话
+            <Sparkles size={16} />
+            新建对话
           </button>
         </header>
 
-        <section className="grid gap-4 md:grid-cols-[1.4fr_0.9fr]">
+        <section className="grid gap-4 md:grid-cols-[0.8fr_1.6fr_0.9fr]">
+          <div className="h-[70vh]">
+            <ConversationList />
+          </div>
+
           <div className="glass relative flex h-[70vh] flex-col gap-3 overflow-hidden rounded-3xl border border-white/10 p-4 shadow-2xl shadow-black/40">
             <div
               ref={listRef}
